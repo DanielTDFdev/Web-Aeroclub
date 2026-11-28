@@ -2,6 +2,18 @@
 <!--
 ==================================================================================
   VUELO — App de registro de vuelo · Aeroclub Río Grande
+  v6.06 · 2026-11-28
+  Pedido de Daniel: en Libro de vuelo no había forma de cargar/editar observaciones
+  de un vuelo ya guardado (solo existía la obs privada del formulario de cierre, y
+  después nada). Nuevo botón "📝 Observaciones" en cada vuelo del libro que abre un
+  modal con los DOS campos que ya usa turnos.html (no se inventa estructura):
+  · obs_post (+obs_post_por/obs_post_ts) — pública, la ve el alumno (mismo campo que
+    "Observación post-vuelo" del detalle de turno en turnos.html).
+  · obs_privada (+obs_privada_autor/obs_privada_ts) — solo instructores. Mismo lock
+    que turnos.html: si la cargó OTRO instructor queda solo lectura (admin edita).
+    obs_privada_autor solo se setea si estaba vacío.
+  Se escribe con update() (solo los campos que cambiaron) + línea en /auditoria.
+  Badges de la fila: "obs priv ✓" / "obs alumno ✓" (antes un único "obs ✓").
   v6.05 · 2026-11-22
   Pedido de Daniel: red de seguridad para vuelos "colgados" (igual que vuelo-piloto
   v4.89). Al abrir la app, si hay un vuelo en curso con más de VUELO_MAX_ABIERTO_MS
@@ -2315,7 +2327,7 @@ const LS_PENDIENTES = 'acrg-vuelo-v2-pendientes'; // cola de vuelos guardados lo
 // límite de tiempo.
 const RESTAURAR_TURNO_MAX_MS = 3*60*60*1000; // 3 horas
 let _sincronizando = false; // evita que dos intentos de sync corran en paralelo
-const APP_VERSION = '6.05'; // ⚠ actualizar acá Y en el comentario header de arriba en cada bump
+const APP_VERSION = '6.06'; // ⚠ actualizar acá Y en el comentario header de arriba en cada bump
 
 // ── Traza GPS (obligatoria, siempre activa — v5.96) ────────────
 const LS_GPS_PUNTOS = 'acrg-vuelo-v2-gps-puntos'; // puntos del vuelo en curso (resiliencia ante recarga)
@@ -4016,6 +4028,7 @@ async function cargarLibro(){
       const horas=r.obs_privada_tiempo_vuelo||'—';
       const aterrizajes=r.obs_privada_aterrizajes||'—';
       const tieneObs=!!r.obs_privada;
+      const tieneObsAl=!!r.obs_post;
       const escN = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); // v5.26: mismo fix XSS que en cargarTabVuelo()/cargarPendientes()
       return `<div class="vuelo-row">
         <div class="vr-top">
@@ -4028,16 +4041,62 @@ async function cargarLibro(){
           <span>⏹ <span class="vr-val">${aterr}</span></span>
           <span>⏱ <span class="vr-val">${horas} hs</span></span>
           <span>🛬 <span class="vr-val">${aterrizajes}</span></span>
-          ${tieneObs?'<span class="badge-ok">obs ✓</span>':''}
+          ${tieneObs?'<span class="badge-ok">obs priv ✓</span>':''}
+          ${tieneObsAl?'<span class="badge-ok">obs alumno ✓</span>':''}
         </div>
         ${(r.metar_inicio||r.metar_fin)?`<div class="vr-obs" style="white-space:pre-line">${[r.metar_inicio?'🌤 INI '+escN(r.metar_inicio):'',r.metar_fin?'🌤 FIN '+escN(r.metar_fin):''].filter(Boolean).join('\n')}</div>`:''}
         ${r.tiene_traza_gps&&r.key?btnTraza(r.key,r.nombre,r.avion,r.hora,r.metar_inicio,r.metar_fin)+''+btnExportGPS(r.key,r.nombre,r.avion,r.fecha):''}
+        ${r.key?`<button class="btn-traza" onclick="abrirObsLibro('${String(r.key).replace(/[^\w-]/g,'')}')">📝 Observaciones</button>`:''}
       </div>`;
     }).join('');
+    _libroRows={}; mis.forEach(r=>{ if(r.key) _libroRows[r.key]=r; }); // v6.06: para el modal de obs
   }catch(e){
     $('libro-contenido').innerHTML=`<div class="empty-libro">Error: ${e.message}</div>`;
   }
 }
+
+// ── OBSERVACIONES DESDE EL LIBRO (v6.06) ───────────────────
+// obs_post = pública (la ve el alumno), obs_privada = solo instructores. Mismos
+// campos y mismo criterio de lock que turnos.html (abrirDetalle/guardarObsPrivada).
+let _libroRows={};
+window.abrirObsLibro=function(key){
+  const r=_libroRows[key]; if(!r) return;
+  const yo=session?.nombre||session?.user||'';
+  const esAdmin=session?.user==='admin'||session?.user==='administrador';
+  const autor=r.obs_privada_autor||'';
+  const privBloq=!!autor&&autor!==yo&&!esAdmin;
+  $('obs-libro-sub').textContent=`${r.nombre||'—'} · ${fmtFecha(r.fecha)} ${r.hora||''} · ${r.avion||'LV-OAD'}`;
+  $('obs-libro-alumno').value=r.obs_post||'';
+  const ta=$('obs-libro-priv');
+  ta.value=r.obs_privada||''; ta.readOnly=privBloq; ta.style.opacity=privBloq?'.6':'1';
+  $('obs-libro-priv-lock').textContent=privBloq?`🔒 Cargada por ${autor} — solo ${autor} o un administrador puede editarla.`:'';
+  $('obs-libro-msg').textContent='';
+  const btn=$('btn-obs-libro-guardar'); btn.disabled=false;
+  btn.onclick=async()=>{
+    const vAl=$('obs-libro-alumno').value.trim();
+    const vPr=ta.value.trim();
+    const upd={}; const ahora=new Date().toISOString();
+    if(vAl!==(r.obs_post||'')){ upd.obs_post=vAl||null; upd.obs_post_por=yo; upd.obs_post_ts=ahora; }
+    if(!privBloq&&vPr!==(r.obs_privada||'')){ upd.obs_privada=vPr||null; upd.obs_privada_ts=ahora; if(!autor) upd.obs_privada_autor=yo; }
+    if(!Object.keys(upd).length){ cerrarObsLibro(); return; }
+    btn.disabled=true; $('obs-libro-msg').style.color='var(--gray)'; $('obs-libro-msg').textContent='Guardando…';
+    try{
+      await update(ref(db,'reservas/'+key),upd);
+      try{
+        await set(push(ref(db,'auditoria')),{accion:'obs_post_turno',rol:'instructor',resultado:'exito',
+          detalle:`${yo} — ${r.avion||'LV-OAD'} — ${r.fecha} ${r.hora} hs — alumno: ${r.nombre} — obs desde Libro (vuelo.html)`+
+            ('obs_post' in upd?` — alumno: ${vAl||'(vacía)'}`:'')+('obs_privada' in upd?' — privada editada':''),
+          ts:ahora});
+      }catch(e){ console.warn('audit error',e); }
+      cerrarObsLibro(); cargarLibro();
+    }catch(e){
+      console.error(e); btn.disabled=false;
+      $('obs-libro-msg').style.color='var(--red)'; $('obs-libro-msg').textContent='✗ Error al guardar: '+e.message;
+    }
+  };
+  $('obs-libro-overlay').classList.add('open');
+};
+window.cerrarObsLibro=function(){ $('obs-libro-overlay').classList.remove('open'); };
 
 // ── REPORTE DE HORAS (rango de fechas, descargable a Excel) ─
 // v5.39 — pedido de Daniel. Mismo criterio de "mis vuelos" que cargarLibro
@@ -5333,6 +5392,24 @@ async function dispToggleVuelo(btn,reservasHoy){
     <div class="cancelar-modal-btns">
       <button class="btn btn-ghost" id="btn-cancelar-modal-no">Volver</button>
       <button class="btn" id="btn-cancelar-modal-si" style="background:var(--red);border-color:var(--red);color:#fff">Sí, cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- v6.06: observaciones de un vuelo desde Libro de vuelo -->
+<div class="accion-modal-overlay" id="obs-libro-overlay">
+  <div class="accion-modal">
+    <div class="accion-modal-title" style="margin-bottom:4px">📝 Observaciones del vuelo</div>
+    <div id="obs-libro-sub" style="font-family:var(--mono);font-size:12px;color:var(--gray);margin-bottom:14px"></div>
+    <div class="card-title">Para el alumno <span style="color:var(--gray);font-size:12px;font-family:var(--mono)">(la ve el alumno)</span></div>
+    <textarea id="obs-libro-alumno" maxlength="1000" placeholder="Devolución para el alumno..."></textarea>
+    <div class="card-title" style="margin-top:12px">Privada <span style="color:var(--gray);font-size:12px;font-family:var(--mono)">(solo instructores)</span></div>
+    <textarea id="obs-libro-priv" maxlength="1000" placeholder="Notas internas para instructores..."></textarea>
+    <div id="obs-libro-priv-lock" style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-top:4px"></div>
+    <div id="obs-libro-msg" style="font-family:var(--mono);font-size:12px;margin:8px 0 4px"></div>
+    <div class="accion-modal-btns">
+      <button class="btn btn-cyan" id="btn-obs-libro-guardar">Guardar</button>
+      <button class="btn btn-ghost" onclick="cerrarObsLibro()">Cancelar</button>
     </div>
   </div>
 </div>
