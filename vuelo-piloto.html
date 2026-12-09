@@ -2,6 +2,20 @@
 <!--
 ==================================================================================
   VUELO PILOTO — Registro de vuelo para pilotos · Aeroclub Río Grande
+  v4.90 · 2026-12-09
+  Pedido de Daniel (caso real: piloto voló, no usó la app, el turno quedó
+  'vencido' y no encontraba cómo corregirlo): el modal de vuelo vencido sin
+  datos (banner "Tenés N vuelos sin datos" y botón de Libro) ahora ofrece dos
+  salidas: cargar tiempo/aterrizajes (como antes → 'volado') o, si no voló,
+  CANCELAR el turno con motivo obligatorio. Cancelar solo para session.rol===
+  'piloto' (el vencido de un alumno lo corrige el instructor). Campos: estado:
+  'cancelado', cancelado_rol:'alumno' (cancela el dueño; pilotos no tienen
+  cuota, no penaliza), cancelado_por, ts_cancelacion, obs_cancelacion +
+  /auditoria 'cancelacion_turno'. abrirCargaDatosVuelo() re-lee la reserva
+  justo antes de escribir (el modal puede quedar abierto un rato) y exige que
+  siga 'vencido' y sin datos. Tras guardar/cancelar se refresca el banner.
+  Mismo cambio en paralelo: turnos.html v9.03 (Mis Turnos del piloto).
+
   v4.89 · 2026-11-22
   Pedido de Daniel: red de seguridad para vuelos "colgados" — un piloto entraba siempre
   a FINALIZAR porque le había quedado un vuelo iniciado y nunca cerrado; init() lo
@@ -2074,7 +2088,7 @@ const LS_PENDIENTES = 'acrg-piloto-v1-pendientes'; // cola de vuelos guardados l
 // avión "sin arrancar todavía" que sobrevivía indefinidamente en localStorage.
 const RESTAURAR_AVION_MAX_MS = 3*60*60*1000; // 3 horas
 let _sincronizando = false; // evita que dos intentos de sync corran en paralelo
-const APP_VERSION = '4.89';
+const APP_VERSION = '4.90';
 document.querySelectorAll('.ver').forEach(el=>el.textContent='v'+APP_VERSION);
 
 // ── Traza GPS (obligatoria, siempre activa — v4.76) ──────────
@@ -4110,7 +4124,7 @@ async function cargarLibro(){
       // "se asume que fueron cargados correctamente", pedido explícito de Daniel.
       const datosHtml=tieneDatos
         ? `<span>⏱ <span class="vr-val">${horas} hs</span></span><span>🛬 <span class="vr-val">${aterrizajes}</span></span>`
-        : `<button class="btn-cargar-datos" onclick='abrirCargaDatosVuelo(${JSON.stringify({key:r.key,fecha:r.fecha,hora:r.hora||r.horaInicio||'',avion:r.avion||''}).replace(/'/g,"&apos;")})'>✎ Cargar tiempo / aterrizajes</button>`;
+        : `<button class="btn-cargar-datos" onclick='abrirCargaDatosVuelo(${JSON.stringify({key:r.key,fecha:r.fecha,hora:r.hora||r.horaInicio||'',avion:r.avion||''}).replace(/'/g,"&apos;")})'>${session.rol==='piloto'?'✎ Cargar datos / cancelar':'✎ Cargar tiempo / aterrizajes'}</button>`;
       return `<div class="vuelo-row">
         <div class="vr-top">
           <div class="vr-hora">${r.hora||r.horaInicio||'—'}</div>
@@ -4137,18 +4151,24 @@ async function cargarLibro(){
 // ACÁ no se permite dejar vacío para borrar — es carga inicial de un dato que no
 // existe, no edición de uno existente (esos quedan de solo lectura, ver guarda en
 // abrirCargaDatosVuelo).
-function pedirCargaDatosVuelo(){
+// v4.90: devuelve {accion:'cargar',tiempo,aterrizajes} | {accion:'cancelar',motivo} | null.
+// permitirCancelar muestra la sección "no volé" (solo pilotos).
+function pedirCargaDatosVuelo(permitirCancelar=false){
   return new Promise(resolve=>{
     const overlay=$('cargar-datos-modal-overlay');
     const inTiempo=$('cd-tiempo'), inAterr=$('cd-aterrizajes'), err=$('cd-err');
     const btnGuardar=$('btn-cd-guardar'), btnCancelar=$('btn-cd-cancelar');
+    const inMotivo=$('cd-motivo'), errCancel=$('cd-err-cancel'), btnCancelarTurno=$('btn-cd-cancelar-turno');
     inTiempo.value=''; inAterr.value=''; err.textContent='';
+    inMotivo.value=''; errCancel.textContent='';
+    $('cd-novole').style.display=permitirCancelar?'block':'none';
     overlay.classList.add('open');
     setTimeout(()=>inTiempo.focus(),100);
     const cerrar=(resultado)=>{
       overlay.classList.remove('open');
       btnGuardar.removeEventListener('click',onGuardar);
       btnCancelar.removeEventListener('click',onCancelar);
+      btnCancelarTurno.removeEventListener('click',onCancelarTurno);
       resolve(resultado);
     };
     const onGuardar=()=>{
@@ -4158,11 +4178,17 @@ function pedirCargaDatosVuelo(){
       const aterrizajes=aStr===''?null:parseInt(aStr,10);
       if(tiempo!=null&&(isNaN(tiempo)||tiempo<0)){ err.textContent='Tiempo de vuelo inválido.'; return; }
       if(aterrizajes!=null&&(isNaN(aterrizajes)||aterrizajes<0)){ err.textContent='Cantidad de aterrizajes inválida.'; return; }
-      cerrar({tiempo,aterrizajes});
+      cerrar({accion:'cargar',tiempo,aterrizajes});
     };
     const onCancelar=()=>cerrar(null);
+    const onCancelarTurno=()=>{
+      const motivo=inMotivo.value.trim();
+      if(!motivo){ errCancel.textContent='Indicá el motivo.'; return; }
+      cerrar({accion:'cancelar',motivo});
+    };
     btnGuardar.addEventListener('click',onGuardar);
     btnCancelar.addEventListener('click',onCancelar);
+    btnCancelarTurno.addEventListener('click',onCancelarTurno);
   });
 }
 
@@ -4184,8 +4210,35 @@ window.abrirCargaDatosVuelo=async function(info){
       return;
     }
     $('cd-modal-sub').textContent=fmtFecha(info.fecha)+' — '+(info.hora||'')+' hs — '+(info.avion||'');
-    const resultado=await pedirCargaDatosVuelo();
+    const resultado=await pedirCargaDatosVuelo(session.rol==='piloto'&&r.estado==='vencido');
     if(!resultado)return;
+    // v4.90: re-lectura justo antes de escribir — el modal pudo quedar abierto un rato.
+    const r2=(await conTimeout(get(ref(db,'reservas/'+info.key)))).val();
+    const sinDatos=x=>x.piloto_tiempo_vuelo==null&&x.piloto_aterrizajes==null&&x.obs_privada_tiempo_vuelo==null&&x.obs_privada_aterrizajes==null;
+    if(!r2||r2.email!==session.email||r2.estado!=='vencido'||!sinDatos(r2)){
+      toast('Este vuelo cambió mientras tanto — no se modificó.');
+      cargarLibro(); chequearVuelosPendientesPiloto();
+      return;
+    }
+    if(resultado.accion==='cancelar'){
+      await conTimeout(update(ref(db,'reservas/'+info.key),{
+        estado:'cancelado',
+        cancelado_rol:'alumno', // cancela el propio dueño; pilotos no tienen cuota semanal
+        cancelado_por:session.nombre,
+        ts_cancelacion:new Date().toISOString(),
+        obs_cancelacion:'Cancelado por el piloto (corrección de turno vencido) — '+resultado.motivo
+      }));
+      try{
+        await conTimeout(set(push(ref(db,'auditoria')),{
+          accion:'cancelacion_turno',rol:'piloto',resultado:'exito',
+          detalle:`${session.nombre} (usuario) — corrección de vencido a cancelado — ${r2.avion||''} ${r2.fecha} ${r2.hora||r2.horaInicio||''} hs — ${resultado.motivo} (vuelo-piloto.html)`,
+          ts:new Date().toISOString()
+        }));
+      }catch(e){ console.warn('auditoria',e); }
+      toast('Turno cancelado ✓');
+      cargarLibro(); chequearVuelosPendientesPiloto();
+      return;
+    }
     await conTimeout(update(ref(db,'reservas/'+info.key),{
       piloto_tiempo_vuelo:resultado.tiempo,
       piloto_aterrizajes:resultado.aterrizajes,
@@ -4199,7 +4252,7 @@ window.abrirCargaDatosVuelo=async function(info){
                        // directo a 'volado'
     }));
     toast('Datos cargados ✓');
-    cargarLibro();
+    cargarLibro(); chequearVuelosPendientesPiloto();
   }catch(e){
     console.error(e);
     toast('Error al guardar (revisá tu conexión).');
@@ -5384,7 +5437,7 @@ if('serviceWorker' in navigator){
      contra Firebase justo antes de abrir, no confía en el HTML ya renderizado). -->
 <div class="cancelar-modal-overlay" id="cargar-datos-modal-overlay">
   <div class="cancelar-modal" style="max-width:320px;text-align:left">
-    <div class="cancelar-modal-title" style="text-align:left">✎ Cargar datos del vuelo</div>
+    <div class="cancelar-modal-title" style="text-align:left">✎ Completar vuelo vencido</div>
     <div class="cancelar-modal-sub" style="text-align:left" id="cd-modal-sub"></div>
     <div class="field" style="margin-bottom:14px">
       <label>Tiempo de vuelo (hs)</label>
@@ -5396,8 +5449,18 @@ if('serviceWorker' in navigator){
     </div>
     <div id="cd-err" style="font-family:var(--mono);font-size:11px;color:var(--red);min-height:16px;margin-bottom:6px"></div>
     <div class="cancelar-modal-btns">
-      <button class="btn btn-ghost" id="btn-cd-cancelar">Cancelar</button>
+      <button class="btn btn-ghost" id="btn-cd-cancelar">Cerrar</button>
       <button class="btn btn-cyan" id="btn-cd-guardar">Guardar</button>
+    </div>
+    <!-- v4.90: "no volé" → cancelar el turno con motivo. Solo pilotos (ver pedirCargaDatosVuelo). -->
+    <div id="cd-novole" style="display:none;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.1)">
+      <div class="cancelar-modal-sub" style="text-align:left;margin-bottom:10px">¿No volaste? Cancelá el turno indicando el motivo.</div>
+      <div class="field" style="margin-bottom:6px">
+        <label>Motivo</label>
+        <textarea id="cd-motivo" maxlength="200" style="min-height:60px" placeholder="Ej: meteorología adversa"></textarea>
+      </div>
+      <div id="cd-err-cancel" style="font-family:var(--mono);font-size:11px;color:var(--red);min-height:16px;margin-bottom:6px"></div>
+      <button class="btn btn-red" id="btn-cd-cancelar-turno" style="width:100%;margin:0;font-size:13px;padding:12px">✕ Cancelar turno (no volé)</button>
     </div>
   </div>
 </div>
@@ -5409,7 +5472,7 @@ if('serviceWorker' in navigator){
 <div class="cancelar-modal-overlay" id="modal-vuelos-pendientes-piloto" style="z-index:1150">
   <div class="cancelar-modal" style="max-width:380px;text-align:left;border-color:rgba(240,165,0,.35)">
     <div class="cancelar-modal-title" style="text-align:left;color:var(--amber)">⚠ Vuelos sin datos cargados</div>
-    <div class="cancelar-modal-sub" style="text-align:left" id="mvpp-sub">Tocá un vuelo para cargarle tiempo de vuelo y aterrizajes.</div>
+    <div class="cancelar-modal-sub" style="text-align:left" id="mvpp-sub">Tocá un vuelo para cargarle tiempo de vuelo y aterrizajes (o cancelarlo si no volaste).</div>
     <div id="mvpp-lista" style="max-height:300px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:14px"></div>
     <div class="cancelar-modal-btns">
       <button class="btn btn-ghost" onclick="document.getElementById('modal-vuelos-pendientes-piloto').classList.remove('open')">Cerrar</button>

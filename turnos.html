@@ -1,7 +1,21 @@
 <!--
   ARCHIVO : turnos.html
-  VERSION : 9.02 · 2026-11-27
-  CAMBIOS : Pedido de Daniel: en Pedir Turno, con deuda menor a 90 días y switch OFF, se veían
+  VERSION : 9.03 · 2026-12-09
+  CAMBIOS : Pedido de Daniel (caso real: piloto voló sin usar la app, el turno quedó 'vencido'
+            y en Mis Turnos no había forma de corregirlo — esa lista es de solo lectura). Para
+            session.rol==='piloto': (1) banner #al-vencidos-banner arriba de las pestañas
+            "Tenés N vuelos vencidos sin datos" (mismo criterio que vuelo-piloto.html:
+            estado 'vencido', sin cancelación, sin piloto_/obs_privada_ tiempo/aterrizajes,
+            fecha >= 2026-08-01); al tocarlo va a Mis Turnos filtrado en VENCIDO. (2) Botón
+            "COMPLETAR ▸" en cada vencido sin datos → modal #modal-vencido-piloto con dos
+            salidas: cargar tiempo/aterrizajes (piloto_tiempo_vuelo/piloto_aterrizajes/
+            piloto_autor/piloto_ts, estado:'volado' — mismos campos que vuelo-piloto) o
+            cancelar con motivo obligatorio (estado:'cancelado', cancelado_rol:'alumno',
+            cancelado_por, ts_cancelacion, obs_cancelacion + auditoría 'cancelacion_turno').
+            Re-lee la reserva antes de escribir; si ya no está vencida sin datos, no toca nada.
+            Alumnos sin cambios (su vencido lo corrige el instructor). Paralelo: vuelo-piloto
+            v4.90.
+  ANTERIOR: v9.02 — Pedido de Daniel: en Pedir Turno, con deuda menor a 90 días y switch OFF, se veían
             dos carteles ámbar casi iguales (banner persistente v9.01 + #pedir-turno-deuda).
             Se deja de mostrar #pedir-turno-deuda (el banner ya informa); quedan los carteles
             de bloqueo (90+ días y switch ON), que explican por qué no aparece el calendario.
@@ -4716,7 +4730,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.02</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.03</div>
   </div>
 
 </div>
@@ -4809,6 +4823,8 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
     <div id="al-deuda-banner-det"></div>
     <div id="al-deuda-banner-msg" style="margin-top:.35rem;color:var(--text2)"></div>
   </div>
+  <!-- v9.03: piloto con vuelos vencidos sin datos (ver actualizarBannerVencidosPiloto) -->
+  <div id="al-vencidos-banner" onclick="irAVencidosPiloto()" style="display:none;cursor:pointer;background:rgba(240,165,0,.08);border:1px solid rgba(240,165,0,.4);color:var(--amber);font-family:var(--font-mono);font-size:12px;letter-spacing:.05em;line-height:1.6;padding:.85rem 1rem;border-radius:var(--radius);margin-bottom:1rem"></div>
   <div class="links-row">
     <span class="avnc-panel">
     <a href="portal-alumno.html" class="avnc-btn portal-link" id="al-portal-link"><span>PORTAL</span><span class="avnc-sub">educativo</span></a>
@@ -5303,6 +5319,31 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
       <div style="display:flex;gap:8px;justify-content:flex-end">
         <button id="ct-confirm-btn-no" style="font-family:var(--font-mono);font-size:12px;padding:7px 16px;background:var(--bg3);border:1px solid var(--border);color:var(--text2);border-radius:var(--radius);cursor:pointer">Volver</button>
         <button id="ct-confirm-btn-si" class="primary" style="font-family:var(--font-mono);font-size:12px;padding:7px 16px">Sí, confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- v9.03: vuelo vencido sin datos del piloto — cargar tiempo/aterrizajes o cancelar
+       (no volé) con motivo obligatorio. Ver pedirCompletarVencido/completarVencidoPiloto. -->
+  <div class="modal-overlay" id="modal-vencido-piloto" style="z-index:1100">
+    <div class="modal" style="max-width:380px">
+      <div class="modal-title">◈ Completar vuelo vencido</div>
+      <div id="vp-sub" style="font-family:var(--font-mono);font-size:12px;color:var(--text2);margin-bottom:1rem;letter-spacing:.03em"></div>
+      <div style="font-family:var(--font-mono);font-size:11px;color:var(--cyan);letter-spacing:.1em;margin-bottom:.5rem">VOLÉ — CARGAR DATOS</div>
+      <div style="display:flex;gap:8px;margin-bottom:.5rem">
+        <div style="flex:1"><label style="font-family:var(--font-mono);font-size:11px;color:var(--text3)">Tiempo de vuelo (hs)</label><input type="number" id="vp-tiempo" step="0.1" min="0" placeholder="Ej: 1.2" style="width:100%"></div>
+        <div style="flex:1"><label style="font-family:var(--font-mono);font-size:11px;color:var(--text3)">Aterrizajes</label><input type="number" id="vp-aterr" step="1" min="0" placeholder="Ej: 4" style="width:100%"></div>
+      </div>
+      <div id="vp-err" style="font-family:var(--font-mono);font-size:11px;color:var(--red);min-height:16px;margin-bottom:.35rem"></div>
+      <button id="vp-btn-guardar" class="primary" style="width:100%;font-family:var(--font-mono);font-size:12px;padding:8px 16px;margin-bottom:1rem">GUARDAR DATOS</button>
+      <div style="border-top:1px solid var(--border);padding-top:.85rem">
+        <div style="font-family:var(--font-mono);font-size:11px;color:var(--red);letter-spacing:.1em;margin-bottom:.5rem">NO VOLÉ — CANCELAR TURNO</div>
+        <textarea id="vp-motivo" maxlength="200" rows="2" placeholder="Motivo (obligatorio). Ej: meteorología adversa" style="width:100%;margin-bottom:.35rem"></textarea>
+        <div id="vp-err-cancel" style="font-family:var(--font-mono);font-size:11px;color:var(--red);min-height:16px;margin-bottom:.35rem"></div>
+        <button id="vp-btn-cancelar-turno" class="danger" style="width:100%;font-family:var(--font-mono);font-size:12px;padding:8px 16px">CANCELAR TURNO</button>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:1rem">
+        <button id="vp-btn-cerrar" style="font-family:var(--font-mono);font-size:12px;padding:7px 16px;background:var(--bg3);border:1px solid var(--border);color:var(--text2);border-radius:var(--radius);cursor:pointer">Cerrar</button>
       </div>
     </div>
   </div>
@@ -8716,6 +8757,7 @@ window.toggleHistOrden=function(){
 function renderMisTurnos(data){
   const el=document.getElementById('mis-turnos-list');
   let mis=rArr(data).filter(r=>r.email===session.email);
+  actualizarBannerVencidosPiloto(mis); // v9.03: sobre la lista completa, antes de filtrar
   // filtro por estado
   if(_histFiltro!=='todos') mis=mis.filter(r=>r.estado===_histFiltro);
   // orden
@@ -8739,6 +8781,7 @@ function renderMisTurnos(data){
       <div style="display:flex;align-items:center;gap:8px">
         <span class="turno-status turno-status-${r.estado}"><span class="turno-status-dot"></span>${r.estado}</span>
         ${(r.estado==='pendiente'||r.estado==='aprobado')&&puedeAlumnoCancelar(r)?`<button class="danger" onclick="cancelarTurnoAlumno('${r.key}')" style="font-size:11px;padding:4px 10px">Cancelar Turno</button>`:''}
+        ${esVencidoSinDatosPiloto(r)?`<button onclick="completarVencidoPiloto('${r.key}')" style="font-size:11px;padding:4px 10px;color:var(--amber);border-color:var(--amber);background:rgba(240,165,0,.08)">Completar ▸</button>`:''}
       </div>
     </div>`).join('');
 }
@@ -8752,6 +8795,106 @@ function puedeAlumnoCancelar(r){
   const fechaTurno=new Date(y,m-1,d,hh,mm,0).getTime();
   return (fechaTurno - (Date.now()+_serverOffsetMs)) >= PARAMS.cancelacion_alumno_horas*60*60*1000;
 }
+
+// v9.03: vencido propio del PILOTO que quedó sin tiempo/aterrizajes. Mismo criterio que
+// filtrarVuelosPendientesPiloto() de vuelo-piloto.html (incluido el corte 2026-08-01).
+function esVencidoSinDatosPiloto(r){
+  if(!r||session?.rol!=='piloto'||r.email!==session.email) return false;
+  if(r.estado!=='vencido'||r.cancelado_por||r.cancelado_rol) return false;
+  if(!r.fecha||r.fecha<'2026-08-01') return false;
+  return r.piloto_tiempo_vuelo==null&&r.piloto_aterrizajes==null&&r.obs_privada_tiempo_vuelo==null&&r.obs_privada_aterrizajes==null;
+}
+function actualizarBannerVencidosPiloto(mis){
+  const b=document.getElementById('al-vencidos-banner'); if(!b) return;
+  const n=(mis||[]).filter(esVencidoSinDatosPiloto).length;
+  if(!n){b.style.display='none';return;}
+  b.textContent='⚠ Tenés '+(n===1?'1 vuelo vencido':n+' vuelos vencidos')+' sin datos cargados — tocá acá para cargar tiempo/aterrizajes o cancelarlo si no volaste.';
+  b.style.display='block';
+}
+window.irAVencidosPiloto=function(){
+  showAlumnoTab('mis-turnos');
+  setHistFiltro('vencido');
+  document.getElementById('mis-turnos-list')?.scrollIntoView({behavior:'smooth',block:'start'});
+};
+
+// Promise: {accion:'cargar',tiempo,aterrizajes} | {accion:'cancelar',motivo} | null
+function pedirCompletarVencido(sub){
+  return new Promise(resolve=>{
+    const ov=document.getElementById('modal-vencido-piloto');
+    const $v=id=>document.getElementById(id);
+    const inT=$v('vp-tiempo'), inA=$v('vp-aterr'), inM=$v('vp-motivo'), err=$v('vp-err'), errC=$v('vp-err-cancel');
+    const bG=$v('vp-btn-guardar'), bC=$v('vp-btn-cancelar-turno'), bX=$v('vp-btn-cerrar');
+    $v('vp-sub').textContent=sub;
+    inT.value=''; inA.value=''; inM.value=''; err.textContent=''; errC.textContent='';
+    ov.classList.add('open');
+    const fin=res=>{
+      ov.classList.remove('open');
+      bG.removeEventListener('click',onG); bC.removeEventListener('click',onC); bX.removeEventListener('click',onX);
+      resolve(res);
+    };
+    const onG=()=>{
+      const tS=inT.value.trim(), aS=inA.value.trim();
+      if(tS===''&&aS===''){err.textContent='⚠ Cargá al menos un dato.';return;}
+      const tiempo=tS===''?null:Number(tS.replace(',','.'));
+      const aterrizajes=aS===''?null:parseInt(aS,10);
+      if(tiempo!=null&&(isNaN(tiempo)||tiempo<0)){err.textContent='⚠ Tiempo de vuelo inválido.';return;}
+      if(aterrizajes!=null&&(isNaN(aterrizajes)||aterrizajes<0)){err.textContent='⚠ Aterrizajes inválidos.';return;}
+      fin({accion:'cargar',tiempo,aterrizajes});
+    };
+    const onC=()=>{
+      const motivo=inM.value.trim();
+      if(!motivo){errC.textContent='⚠ Indicá el motivo.';return;}
+      fin({accion:'cancelar',motivo});
+    };
+    const onX=()=>fin(null);
+    bG.addEventListener('click',onG); bC.addEventListener('click',onC); bX.addEventListener('click',onX);
+  });
+}
+
+// v9.03: aviso de una sola acción (sin alert() nativo) — reusa modal-confirm-simple
+// ocultando "Volver" mientras está abierto.
+function avisoSimple(mensaje){
+  const bNo=document.getElementById('confirm-simple-btn-no');
+  bNo.style.display='none';
+  return confirmModal(mensaje,'OK').finally(()=>{bNo.style.display='';});
+}
+
+window.completarVencidoPiloto=async function(key){
+  try{
+    const r=await fbGet('reservas/'+key);
+    if(!esVencidoSinDatosPiloto(r)){avisoSimple('Este turno ya no está vencido sin datos.');return;}
+    const hora=r.horaInicio&&r.horaFin?r.horaInicio+' a '+r.horaFin:(r.hora||'');
+    const res=await pedirCompletarVencido(fmtFechaLinda(r.fecha)+' — '+hora+' hs — '+(r.avion||'LV-OAD'));
+    if(!res)return;
+    // re-lectura justo antes de escribir: el modal pudo quedar abierto un rato
+    const r2=await fbGet('reservas/'+key);
+    if(!esVencidoSinDatosPiloto(r2)){avisoSimple('Este turno cambió mientras tanto — no se modificó.');return;}
+    if(res.accion==='cargar'){
+      await fbUpdate('reservas/'+key,{
+        piloto_tiempo_vuelo:res.tiempo,
+        piloto_aterrizajes:res.aterrizajes,
+        piloto_autor:session.nombre,
+        piloto_ts:new Date().toISOString(),
+        estado:'volado'
+      });
+      avisoSimple('✅ Datos del vuelo cargados.');
+    }else{
+      await fbUpdate('reservas/'+key,{
+        estado:'cancelado',
+        cancelado_rol:'alumno', // cancela el propio dueño; pilotos no tienen cuota semanal
+        cancelado_por:session.nombre,
+        ts_cancelacion:serverTimestamp(),
+        obs_cancelacion:'Cancelado por el usuario (corrección de turno vencido) — '+res.motivo
+      });
+      await registrarAuditoria('cancelacion_turno',session.rol||'piloto','exito',
+        session.nombre+' (usuario) — corrección de vencido a cancelado — '+(r2.avion||'LV-OAD')+' — '+r2.fecha+' '+(r2.hora||'')+' hs — '+res.motivo);
+      avisoSimple('✅ Turno cancelado.');
+    }
+  }catch(e){
+    console.error(e);
+    avisoSimple('⚠ No se pudo guardar (error de conexión). Volvé a intentarlo.');
+  }
+};
 
 // FIX v7.77: este bug (modal anidado dentro de una sub-pantalla con
 // display:none, se abre con la clase 'open' pero nunca se pinta) se reparó a
