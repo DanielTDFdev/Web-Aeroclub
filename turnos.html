@@ -1,5 +1,16 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.04 · 2026-12-14
+  CAMBIOS : Pedido de Daniel: no podía cargar una observación PÚBLICA para el alumno
+            (obs_post, "OBSERVACIÓN POST-VUELO PARA EL ALUMNO" en DETALLE DEL TURNO) sobre
+            un vuelo que él mismo cargó con "+ CARGAR TURNO" / vuelo histórico — solo le
+            quedaba la obs privada del Log de Instructores. Causa: el bloque md-obspost-row
+            exigía aprobado_por/instructor seteado y que fuera el instructor logueado; los
+            turnos cargados a mano sin instructor elegido (particular/histórico) no tienen
+            aprobado_por (fix v7.92), así que la caja quedaba oculta. Fix: también se
+            habilita cuando r.cargado_por===session.nombre (quien cargó el turno), con el
+            mismo resto de condiciones (estado aprobado/vencido/volado y hora ya pasada).
+            La pestaña "Observaciones al Alumno" del Log sigue siendo de solo lectura.
   VERSION : 9.03 · 2026-12-09
   CAMBIOS : Pedido de Daniel (caso real: piloto voló sin usar la app, el turno quedó 'vencido'
             y en Mis Turnos no había forma de corregirlo — esa lista es de solo lectura). Para
@@ -4730,7 +4741,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.03</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.04</div>
   </div>
 
 </div>
@@ -10917,7 +10928,10 @@ window.abrirModal=function(key){
     const aprobador=r.aprobado_por||r.instructor||'';
     const esAprobador=!!session?.nombre&&session.nombre===aprobador;
     const fueAprobado=!!aprobador;   // un vencido que SI tuvo aprobador (no el del cron/pendiente)
-    const aplica=(r.estado==='aprobado'||esVencidoOVolado(r))&&turnoYaPaso(r)&&fueAprobado&&(esAprobador||esAdminGlobal);
+    // v9.04: quien cargó el turno a mano (+ CARGAR TURNO / histórico) también puede, aunque
+    // no tenga aprobado_por (particular/histórico sin instructor).
+    const esCargador=!!session?.nombre&&!!r.cargado_por&&r.cargado_por===session.nombre;
+    const aplica=(r.estado==='aprobado'||esVencidoOVolado(r))&&turnoYaPaso(r)&&((fueAprobado&&(esAprobador||esAdminGlobal))||esCargador);
     if(!aplica){ row.style.display='none'; btn.onclick=null; return; }
     ta.value=r.obs_post||''; msg.textContent=''; row.style.display='flex';
     btn.onclick=async()=>{
