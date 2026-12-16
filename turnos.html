@@ -1,5 +1,10 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.06 · 2026-12-16
+  CAMBIOS : Pedido de Daniel (seguridad, señalado al hacer v9.05): en renderFormObsPrivada el
+            nombre del autor de la obs privada (obs_privada_autor, viene de /reservas, que es
+            escribible sin auth) se insertaba en innerHTML sin escapar — XSS posible. Fix:
+            se escapa con ccEsc (helper ya existente) en las dos apariciones del bloque.
   VERSION : 9.05 · 2026-12-16
   CAMBIOS : Pedido de Daniel: en el Log del Alumno (entrando desde un turno) la observación
             para instructores aparecía dos veces. Causa: cuando la obs privada del vuelo la
@@ -4750,7 +4755,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.05</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.06</div>
   </div>
 
 </div>
@@ -10065,10 +10070,10 @@ function renderFormObsPrivada(){
     const partes=[];
     if(r.obs_privada_tiempo_vuelo!=null)partes.push('⏱ '+Number(r.obs_privada_tiempo_vuelo).toFixed(1)+' hs');
     if(r.obs_privada_aterrizajes!=null)partes.push('⬇ '+r.obs_privada_aterrizajes+' aterrizajes');
-    lockBox.innerHTML='🔒 Ya cargada por <b>'+autor+'</b>'+(r.obs_privada_ts?' — '+fmtTsLindo(r.obs_privada_ts):'')+'.'
+    lockBox.innerHTML='🔒 Ya cargada por <b>'+ccEsc(autor)+'</b>'+(r.obs_privada_ts?' — '+fmtTsLindo(r.obs_privada_ts):'')+'.'
       +(partes.length?'<br>'+partes.join(' · '):'')
       +(r.obs_privada?'<br><span style="color:var(--text3);font-size:11px">El texto está en el historial de abajo.</span>':'')
-      +'<br><span style="color:var(--text3);font-size:11px">Solo '+autor+' (o un administrador) puede editarla.</span>';
+      +'<br><span style="color:var(--text3);font-size:11px">Solo '+ccEsc(autor)+' (o un administrador) puede editarla.</span>';
     return;
   }
   // vacía, o ya es mía/admin: form editable
