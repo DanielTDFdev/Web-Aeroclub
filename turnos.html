@@ -1,5 +1,14 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.05 · 2026-12-16
+  CAMBIOS : Pedido de Daniel: en el Log del Alumno (entrando desde un turno) la observación
+            para instructores aparecía dos veces. Causa: cuando la obs privada del vuelo la
+            cargó otro instructor, renderFormObsPrivada arma el bloque de solo lectura
+            (mla-obspriv-lock) con el texto completo, y renderNotasPrivadasAlumno vuelve a
+            listar ese mismo vuelo en el historial. Fix: el bloque de solo lectura deja de
+            mostrar el texto (queda autor, fecha, hs/aterrizajes y quién puede editar) y
+            remite al historial, que sigue siendo la única vista del texto. Sin cambios en
+            datos ni en el historial.
   VERSION : 9.04 · 2026-12-14
   CAMBIOS : Pedido de Daniel: no podía cargar una observación PÚBLICA para el alumno
             (obs_post, "OBSERVACIÓN POST-VUELO PARA EL ALUMNO" en DETALLE DEL TURNO) sobre
@@ -4741,7 +4750,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.04</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.05</div>
   </div>
 
 </div>
@@ -10058,7 +10067,7 @@ function renderFormObsPrivada(){
     if(r.obs_privada_aterrizajes!=null)partes.push('⬇ '+r.obs_privada_aterrizajes+' aterrizajes');
     lockBox.innerHTML='🔒 Ya cargada por <b>'+autor+'</b>'+(r.obs_privada_ts?' — '+fmtTsLindo(r.obs_privada_ts):'')+'.'
       +(partes.length?'<br>'+partes.join(' · '):'')
-      +(r.obs_privada?'<br>"'+r.obs_privada.replace(/</g,'&lt;')+'"':'')
+      +(r.obs_privada?'<br><span style="color:var(--text3);font-size:11px">El texto está en el historial de abajo.</span>':'')
       +'<br><span style="color:var(--text3);font-size:11px">Solo '+autor+' (o un administrador) puede editarla.</span>';
     return;
   }
