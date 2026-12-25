@@ -1,5 +1,16 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.07 · 2026-12-25
+  CAMBIOS : Pedido de Daniel: la grilla de reservas (LISTA y SEMANA) quedaba vacía. Causa:
+            una reserva guardada SIN 'hora' hacía fallar el render completo
+            (hora.endsWith de undefined). Origen: _guardarTurnoConfirmado() validaba
+            selectedSlot y, después de varios await, volvía a leer la variable global para
+            armar el turno; si en ese lapso el usuario tocaba otro día o reabría Pedir
+            Turno, quedaba en null y Firebase descarta los null. Fix: (1) día, hora, avión
+            y tipo se copian al confirmar, antes del primer await, y solo se usan esas
+            copias; (2) la grilla muestra un turno sin hora en la fila "SIN HORA" (se puede
+            abrir y cancelar) en vez de romperse; (3) detalle, Mis Turnos y Consultas
+            también toleran la hora faltante.
   VERSION : 9.06 · 2026-12-16
   CAMBIOS : Pedido de Daniel (seguridad, señalado al hacer v9.05): en renderFormObsPrivada el
             nombre del autor de la obs privada (obs_privada_autor, viene de /reservas, que es
@@ -4755,7 +4766,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.06</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.07</div>
   </div>
 
 </div>
@@ -8567,15 +8578,19 @@ window.cancelarSeleccion=function(){
 
 window._guardarTurnoConfirmado=async function(){
   hideEl('turno-err');hideEl('turno-ok');
+  // v9.07: copia de la selección ANTES del primer await. Las variables globales pueden
+  // cambiar mientras se espera a Firebase (tocar otro día las pone en null) y se grababa
+  // un turno sin hora. De acá en más, solo estas copias.
+  const dia=selectedDay,slot=selectedSlot,slotFin=selectedSlotFin,avion=selectedAvion,tipoSel=selectedTipoVuelo;
   if(!await usuarioTieneCliente()){showErr('turno-err','⚠ Tu usuario no tiene N° de cliente asignado. Pedile a administración que te lo asigne para poder reservar.');return;} // v8.89
   {const dd=await estadoDeudaUsuario(); if(deudaBloqueaTotal(dd)){showErr('turno-err','⚠ '+MSG_DEUDA_TOTAL);return;} if(deudaBloquea(dd)){showErr('turno-err','⚠ Tenés deuda con el club de '+CC_DIAS_BLOQUEO+' días o más. Regularizá con administración para poder reservar.');return;}} // v8.93
-  if(!selectedAvion){showErr('turno-err','Seleccioná un avión.');return;}
+  if(!avion){showErr('turno-err','Seleccioná un avión.');return;}
   // v6.97/v8.35: defensa en profundidad — el calendario de días ya queda bloqueado hasta
   // elegir tipo de vuelo (renderDaysGrid), pero se revalida acá por si se llega a este
   // punto por otro camino. v8.35: ya no excluye LV-OAD — el dropdown también aplica ahí.
-  if((session.rol||'alumno')==='piloto'&&!selectedTipoVuelo){showErr('turno-err','Elegí el tipo de vuelo.');return;}
-  if(!selectedDay||!selectedSlot){showErr('turno-err','Seleccioná día y horario.');return;}
-  if(!okAnticipacion(selectedDay,selectedSlot)){showErr('turno-err','Se requiere al menos '+(requiereAnticipacionLarga()?'12 horas':'1 hora')+' de anticipación.');return;}
+  if((session.rol||'alumno')==='piloto'&&!tipoSel){showErr('turno-err','Elegí el tipo de vuelo.');return;}
+  if(!dia||!slot){showErr('turno-err','Seleccioná día y horario.');return;}
+  if(!okAnticipacion(dia,slot)){showErr('turno-err','Se requiere al menos '+(requiereAnticipacionLarga()?'12 horas':'1 hora')+' de anticipación.');return;}
   const rol=session.rol||'alumno';
   const esPiloto=rol==='piloto';
   // v6.55: defensa en profundidad — el bloqueo principal ya se muestra al abrir la
@@ -8592,12 +8607,12 @@ window._guardarTurnoConfirmado=async function(){
     }
   }
   const obs=val('al-obs');
-  const esOAD=(selectedAvion||'LV-OAD')==='LV-OAD';
+  const esOAD=(avion||'LV-OAD')==='LV-OAD';
   // v6.94/v8.35: tipo de vuelo explícito por reserva (particular/instruccion), en vez de
   // inferirlo del avión. v8.35: LV-OAD YA NO fuerza 'instruccion' — un piloto también
   // elige acá (selectedTipoVuelo, dropdown ahora visible para cualquier avión). Alumno
   // solo puede LV-OAD, así que sigue dando 'instruccion' siempre (nunca ve el dropdown).
-  const tipoVuelo=esPiloto?(selectedTipoVuelo||'particular'):'instruccion';
+  const tipoVuelo=esPiloto?(tipoSel||'particular'):'instruccion';
   // v8.35: LV-OAD requiere aprobación del instructor SIEMPRE, sin importar el tipo
   // elegido — a diferencia de un particular en LV-ART/LV-MPH, que se autoaprueba. Pedido
   // explícito de Daniel: "el turno independientemente del tipo queda para aprobación por
@@ -8611,14 +8626,14 @@ window._guardarTurnoConfirmado=async function(){
     return;
   }
   const estado=requiereInstructor?'pendiente':'aprobado';
-  const esRango=esPiloto&&!esOAD&&selectedSlotFin&&selectedSlotFin!==selectedSlot;
+  const esRango=esPiloto&&!esOAD&&slotFin&&slotFin!==slot;
   // Horas que ocupa el pedido actual (rango completo si esRango, si no solo selectedSlot)
   // — se usa tanto para el chequeo de instructor de abajo como para el chequeo de
   // conflicto de slot en la transacción atómica más abajo.
   const horasRango=(()=>{
-    if(!esRango) return[selectedSlot];
-    const horasDia=horasParaDia(selectedDay,selectedAvion);
-    const idxIni=horasDia.indexOf(selectedSlot),idxFin=horasDia.indexOf(selectedSlotFin);
+    if(!esRango) return[slot];
+    const horasDia=horasParaDia(dia,avion);
+    const idxIni=horasDia.indexOf(slot),idxFin=horasDia.indexOf(slotFin);
     return horasDia.slice(idxIni,idxFin);
   })();
   // v8.40: pedido de Daniel — regla endurecida: bloqueo duro (ya no un aviso) si no hay
@@ -8636,7 +8651,7 @@ window._guardarTurnoConfirmado=async function(){
   // (_multiDisponibles sale de avail, que ya los excluye), así que esto es defensa en
   // profundidad, no la única barrera.
   if(requiereInstructor){
-    const slotsInst=await slotsConInstructorParaDia(selectedDay,undefined,horasParaDia(selectedDay,selectedAvion));
+    const slotsInst=await slotsConInstructorParaDia(dia,undefined,horasParaDia(dia,avion));
     if(horasRango.some(h=>!slotsInst.has(h))){
       showErr('turno-err','⚠ No hay instructor con horario cargado para todo ese rango — no se puede pedir un turno de instrucción sin instructor disponible en cada tramo. Probá otro horario o un rango más corto.');
       return;
@@ -8646,10 +8661,10 @@ window._guardarTurnoConfirmado=async function(){
   const nuevoTurno={
     nombre:session.nombre,
     email:session.email,
-    fecha:selectedDay,
-    hora:selectedSlot,
-    ...(esRango?{horaInicio:selectedSlot,horaFin:selectedSlotFin}:{}),
-    avion:selectedAvion,
+    fecha:dia,
+    hora:slot,
+    ...(esRango?{horaInicio:slot,horaFin:slotFin}:{}),
+    avion:avion,
     tipo_vuelo:tipoVuelo,
     obs,
     estado,
@@ -8670,7 +8685,7 @@ window._guardarTurnoConfirmado=async function(){
   const txResult=await runTransaction(ref(db,'reservas'),(data)=>{
     motivoAborto=null;
     const actual=data||{};
-    const taken=slotsTomados(selectedDay,selectedAvion,actual);
+    const taken=slotsTomados(dia,avion,actual);
     // v8.42 (bug pre-existente encontrado al habilitar multi-slot para instrucción):
     // esto antes chequeaba SOLO taken.includes(selectedSlot) — la hora de INICIO del
     // rango — sin mirar el resto de horasRango. slotsTomados() sí devuelve todas las
@@ -8681,7 +8696,7 @@ window._guardarTurnoConfirmado=async function(){
     // que ocupa el pedido.
     if(horasRango.some(h=>taken.includes(h))){motivoAborto='slot';return;} // undefined = aborta la transacción
     if(!esPiloto&&rol==='alumno'){
-      const{usados,limite}=turnosRestantesSemana(selectedDay,actual);
+      const{usados,limite}=turnosRestantesSemana(dia,actual);
       if(usados>=limite){motivoAborto='cuota';return;}
     }
     actual[nuevaKey]=nuevoTurno;
@@ -8691,16 +8706,16 @@ window._guardarTurnoConfirmado=async function(){
     if(motivoAborto==='slot'){
       showErr('turno-err','Ese horario acaba de ser reservado por otro usuario. Elegí otro.');
     }else if(motivoAborto==='cuota'){
-      const{usados,limite,semLunes,semDomingo}=turnosRestantesSemana(selectedDay,txResult.snapshot?.val());
+      const{usados,limite,semLunes,semDomingo}=turnosRestantesSemana(dia,txResult.snapshot?.val());
       showErr('turno-err',`Límite semanal alcanzado: ya tenés ${usados} turno${usados===1?'':'s'} esta semana (${semLunes.slice(8)}/${semLunes.slice(5,7)} al ${semDomingo.slice(8)}/${semDomingo.slice(5,7)}). Máximo permitido: ${limite} por semana.`);
     }else{
       showErr('turno-err','No se pudo confirmar el turno (conflicto de datos). Volvé a intentarlo.');
     }
     return;
   }
-  const labelAudit=(esRango?selectedSlot+' a '+selectedSlotFin+' hs':selectedSlot+' hs');
+  const labelAudit=(esRango?slot+' a '+slotFin+' hs':slot+' hs');
   await registrarAuditoria('alta_turno',session.rol||'alumno','exito',
-    session.nombre+' — '+selectedAvion+' — '+selectedDay+' '+labelAudit);
+    session.nombre+' — '+avion+' — '+dia+' '+labelAudit);
   selectedSlot=null;
   // v8.43: selectedSlotFin también se limpia acá. Antes solo se reseteaba selectedSlot,
   // y selectedSlotFin quedaba con el valor del turno recién guardado — si el usuario
@@ -8797,7 +8812,7 @@ function renderMisTurnos(data){
   el.innerHTML=mis.map(r=>`
     <div class="reserva-item">
       <div>
-        <div class="reserva-fecha">${fmtFechaLinda(r.fecha)} — ${r.horaInicio&&r.horaFin?r.horaInicio+' a '+r.horaFin+' hs':r.hora+' a '+horaMasMinutos(r.hora,AVIONES_MEDIA_HORA.includes(r.avion||'LV-OAD')?30:60)+' hs'}</div>
+        <div class="reserva-fecha">${fmtFechaLinda(r.fecha)} — ${r.horaInicio&&r.horaFin?r.horaInicio+' a '+r.horaFin+' hs':!r.hora?'SIN HORA':r.hora+' a '+horaMasMinutos(r.hora,AVIONES_MEDIA_HORA.includes(r.avion||'LV-OAD')?30:60)+' hs'}</div>
         <div class="reserva-avion">✈ ${r.avion||'LV-OAD'}</div>
         ${r.estado==='aprobado'&&(r.aprobado_por||r.instructor)?`<div class="reserva-obs">👤 Instructor: ${r.aprobado_por||r.instructor}</div>`:''}
         ${r.obs?`<div class="reserva-obs">${r.obs}</div>`:''}
@@ -9327,6 +9342,14 @@ function tipQuienesPueden(disp,fecha,hora){
   return ' — Puede aprobar: '+nombres.join(', ');
 }
 
+// v9.07: una reserva con datos incompletos no puede tumbar la grilla entera. Se muestra en
+// una fila aparte (ordena después de las horas numéricas) para poder abrirla y corregirla.
+function normalizarParaGrilla(r){
+  if(r.hora&&r.nombre) return r;
+  console.warn('Reserva con datos incompletos:',r.key);
+  return {...r,hora:r.hora||'SIN HORA',nombre:r.nombre||'(sin nombre)'};
+}
+
 async function renderTodasReservas(data){
   actualizarCartelNoDispCal();
   const chkOc=document.getElementById('chk-ocultar-cancelados');
@@ -9365,7 +9388,7 @@ async function renderTodasReservas(data){
   await Promise.all(años.map(async y=>{const f=await getFeriados(y);Object.assign(feriadosMap,f);}));
 
   const fechasRango=rango.map(({d})=>fmtDate(d));
-  let enRango=todas.filter(r=>fechasRango.includes(r.fecha));
+  let enRango=todas.filter(r=>fechasRango.includes(r.fecha)).map(normalizarParaGrilla);
   if(calAvionFiltro!=='todos') enRango=enRango.filter(r=>(r.avion||'LV-OAD')===calAvionFiltro);
   if(ocultarCancelados) enRango=enRango.filter(r=>r.estado!=='cancelado');
   const dispCompleta=await cargarDisponibilidadCompleta(fechasRango);
@@ -9541,7 +9564,7 @@ async function renderVistaSemana(){
   const fechas=dias.map(d=>fmtDate(d));
   const snap=await get(ref(db,'reservas'));
   const todas=rArr(snap.val());
-  let enSemana=todas.filter(r=>fechas.includes(r.fecha));
+  let enSemana=todas.filter(r=>fechas.includes(r.fecha)).map(normalizarParaGrilla);
   if(ocultarCancelados) enSemana=enSemana.filter(r=>r.estado!=='cancelado');
 
   // Feriados
@@ -10586,7 +10609,7 @@ window.abrirModal=function(key){
   document.getElementById('md-fecha').textContent=fmtFechaLinda(r.fecha);
   document.getElementById('md-hora').textContent=r.horaInicio&&r.horaFin
     ?r.horaInicio+' a '+r.horaFin+' hs (exclusivo)'
-    :r.hora+' a '+horaMasMinutos(r.hora,AVIONES_MEDIA_HORA.includes(r.avion||'LV-OAD')?30:60)+' hs';
+    :!r.hora?'SIN HORA':r.hora+' a '+horaMasMinutos(r.hora,AVIONES_MEDIA_HORA.includes(r.avion||'LV-OAD')?30:60)+' hs';
   document.getElementById('md-nombre').textContent=r.nombre;
   document.getElementById('md-email').textContent=r.email;
   const obsRow=document.getElementById('md-obs-row');
@@ -13008,7 +13031,7 @@ window.ejecutarConsulta=async function(){
   if(avion)   lista=lista.filter(r=>(r.avion||'LV-OAD')===avion);
   if(estado)  lista=lista.filter(r=>r.estado===estado);
 
-  lista.sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.hora.localeCompare(a.hora));
+  lista.sort((a,b)=>b.fecha.localeCompare(a.fecha)||(b.hora||'').localeCompare(a.hora||''));
   _cqResultados=lista;
 
   renderConsultaResultado(lista);
