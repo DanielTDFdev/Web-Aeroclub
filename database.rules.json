@@ -4,6 +4,13 @@
       ".read": true,
       ".write": true
     },
+    "reservas": {
+      ".read": true,
+      ".write": true,
+      "$id": {
+        ".validate": "newData.child('fecha').isString() && newData.child('fecha').val().matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/) && newData.child('hora').isString() && newData.child('hora').val().matches(/^[0-9]{2}:[0-9]{2}$/) && newData.child('nombre').isString() && newData.child('nombre').val().length > 0 && newData.child('estado').isString() && newData.child('estado').val().length > 0"
+      }
+    },
     "cc_staff": {
       "$k": {
         ".read": "auth != null && $k === auth.token.email.toLowerCase().replace('.', '_').replace('@', '__at__')",

@@ -1,5 +1,13 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.08 · 2026-12-25
+  CAMBIOS : Pedido de Daniel: que no se pueda volver a guardar un turno sin hora (sigue a
+            v9.07). (1) _guardarTurnoConfirmado() verifica el objeto armado (fecha, hora,
+            nombre) justo antes de escribir. (2) El botón "Sí, confirmar" ignora un segundo
+            toque mientras se guarda y, si el guardado falla, muestra el error (antes quedaba
+            en silencio). (3) vencerTurnosPendientes(): si Firebase rechaza el vencimiento de
+            un turno, no impide dibujar la grilla. Va junto con la regla .validate de
+            /reservas en database.rules.json (se publica a mano en la consola).
   VERSION : 9.07 · 2026-12-25
   CAMBIOS : Pedido de Daniel: la grilla de reservas (LISTA y SEMANA) quedaba vacía. Causa:
             una reserva guardada SIN 'hora' hacía fallar el render completo
@@ -4766,7 +4774,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.07</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.08</div>
   </div>
 
 </div>
@@ -8576,6 +8584,11 @@ window.cancelarSeleccion=function(){
   get(ref(db,'reservas')).then(s=>renderSlots(selectedDay,s.val()));
 };
 
+// v9.08: mismo criterio que la regla .validate de /reservas (database.rules.json).
+function turnoCompleto(t){
+  return /^\d{4}-\d{2}-\d{2}$/.test(t.fecha||'')&&/^\d{2}:\d{2}$/.test(t.hora||'')&&!!t.nombre&&!!t.estado;
+}
+
 window._guardarTurnoConfirmado=async function(){
   hideEl('turno-err');hideEl('turno-ok');
   // v9.07: copia de la selección ANTES del primer await. Las variables globales pueden
@@ -8671,6 +8684,12 @@ window._guardarTurnoConfirmado=async function(){
     rol:session.rol||'alumno',
     ts:new Date().toISOString()
   };
+  // v9.08: última barrera del cliente — nunca escribir un turno incompleto. La regla
+  // .validate de /reservas exige lo mismo del lado del servidor.
+  if(!turnoCompleto(nuevoTurno)){
+    showErr('turno-err','No se pudo guardar: faltan datos del turno. Volvé a elegir día y horario.');
+    return;
+  }
   // ── Transacción atómica (v6.51) ─────────────────────────────────────────────
   // Antes: leer /reservas, chequear (slot tomado + cuota semanal), y recién después
   // escribir con fbPush — dos pasos separados. Un doble-submit (doble tap, dos pestañas,
@@ -8754,9 +8773,19 @@ window.abrirModalConfirmarTurno=function(){
 document.getElementById('ct-confirm-btn-no').addEventListener('click',()=>{
   document.getElementById('modal-confirmar-turno').classList.remove('open');
 });
+let _guardandoTurno=false; // v9.08: evita dos guardados simultáneos (doble toque)
 document.getElementById('ct-confirm-btn-si').addEventListener('click',async()=>{
   document.getElementById('modal-confirmar-turno').classList.remove('open');
-  await window._guardarTurnoConfirmado();
+  if(_guardandoTurno) return;
+  _guardandoTurno=true;
+  try{
+    await window._guardarTurnoConfirmado();
+  }catch(e){
+    console.error('Guardar turno:',e);
+    showErr('turno-err','No se pudo confirmar el guardado. Fijate en Mis Turnos si quedó cargado antes de volver a intentarlo.');
+  }finally{
+    _guardandoTurno=false;
+  }
 });
 
 // ── MIS TURNOS ─────────────────────────────────────────────────
@@ -11051,7 +11080,8 @@ async function vencerTurnosPendientes(data){
       // 'aprobado' — la rama 'pendiente' iba directo a 'vencido' sin mirar si por algún
       // flujo excepcional ya tenía datos cargados. Simétrico ahora para los dos casos.
       const nuevoEstado=datosVueloDe(r).tieneVuelo?'volado':'vencido';
-      promesas.push(fbUpdate('reservas/'+k,{estado:nuevoEstado}));
+      // v9.08: un rechazo puntual no puede cortar el listener que dibuja la grilla.
+      promesas.push(fbUpdate('reservas/'+k,{estado:nuevoEstado}).catch(e=>console.warn('No se pudo vencer',k,e)));
     }
   }
   if(promesas.length)await Promise.all(promesas);
