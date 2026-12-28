@@ -1,5 +1,9 @@
 <!--
   ARCHIVO : turnos.html
+  VERSION : 9.09 · 2026-12-28
+  CAMBIOS : Pedido de Daniel: aviso bien visible "Solo para socios o alumnos del Aeroclub"
+            arriba del formulario de REGISTRARME, porque pedía altas gente ajena al club.
+            Es solo informativo: no cambia la validación ni la aprobación de altas.
   VERSION : 9.08 · 2026-12-25
   CAMBIOS : Pedido de Daniel: que no se pueda volver a guardar un turno sin hora (sigue a
             v9.07). (1) _guardarTurnoConfirmado() verifica el objeto armado (fecha, hora,
@@ -4774,7 +4778,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
   <div class="hero-text">
     <div class="hero-aeroclub">Aeroclub Río Grande</div>
     <div class="hero-callsign" id="hero-callsign">TURNOS</div>
-    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.08</div>
+    <div class="hero-sub">▸ RESERVA DE AERONAVES v9.09</div>
   </div>
 
 </div>
@@ -4820,6 +4824,7 @@ input[type=checkbox]{width:16px;height:16px;cursor:pointer;accent-color:var(--cy
         <div style="text-align:center;margin-top:1rem"><button class="link-btn" onclick="switchLoginTab('olvide')">Olvidé mi contraseña</button></div>
       </div>
       <div id="tab-registro" style="display:none">
+        <div role="note" style="border:2px solid var(--amber);border-radius:6px;background:rgba(240,165,0,.12);color:var(--amber);font-family:var(--font-mono);font-size:16px;font-weight:700;line-height:1.4;text-align:center;padding:.8rem .75rem;margin-bottom:1.1rem">⚠ Solo para socios o alumnos del Aeroclub</div>
         <div class="field"><label>Nombre y Apellido</label><input type="text" id="reg-nombre" placeholder="Tu nombre"></div>
         <div class="field"><label>Elija Nombre de usuario</label><input type="text" id="reg-user" placeholder="4-10 letras o números" maxlength="10" autocapitalize="off" autocomplete="off"></div>
         <div class="field"><label>Email</label><input type="email" id="reg-email" placeholder="tu@email.com"></div>
